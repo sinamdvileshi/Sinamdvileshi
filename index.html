@@ -1,0 +1,451 @@
+<!DOCTYPE html>
+<html lang="ka">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>სინამდვილეში — სოციალური ქსელი</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen font-sans">
+  <div id="app" class="max-w-3xl mx-auto p-4 sm:p-6 space-y-6">
+    <header class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 pb-4">
+      <div>
+        <h1 class="text-2xl sm:text-3xl font-bold text-indigo-400">სინამდვილეში</h1>
+        <p id="sync-status" class="text-xs text-slate-400">რეჟიმი: ლოკალური (ბრაუზერის მეხსიერება)</p>
+      </div>
+      <div class="flex items-center gap-2">
+        <span id="current-user-badge" class="hidden px-3 py-1 rounded-full text-xs bg-slate-800 text-slate-200"></span>
+        <button id="open-admin-btn" onclick="openAdminModal()" class="hidden px-3 py-1.5 rounded-lg text-xs font-semibold bg-amber-500/20 text-amber-300 border border-amber-500/40 hover:bg-amber-500/30">
+          მთავარი ადმინი
+        </button>
+        <button id="logout-btn" onclick="logout()" class="hidden px-3 py-1.5 rounded-lg text-xs bg-slate-800 hover:bg-slate-700 text-slate-300">
+          გასვლა
+        </button>
+      </div>
+    </header>
+
+    <div id="announcement-banner" class="hidden p-3 rounded-xl bg-indigo-600/20 border border-indigo-500/40 text-indigo-200 text-sm"></div>
+
+    <!-- შესვლის ბლოკი -->
+    <section id="login-view" class="bg-slate-900 border border-slate-800 rounded-2xl p-6 space-y-4">
+      <h2 class="text-xl font-semibold">პირდაპირი შესვლა</h2>
+      <div>
+        <label class="block text-xs text-slate-400 mb-1">თქვენი სახელი ან ნიკი</label>
+        <input id="login-name" type="text" placeholder="მაგ: გიორგი ან სტუმარი" class="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 focus:outline-none focus:border-indigo-500" />
+      </div>
+
+      <div class="flex flex-wrap gap-2 pt-1">
+        <button onclick="loginAsUser()" class="px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 font-medium text-sm">
+          შესვლა ქსელში
+        </button>
+        <button onclick="loginAsGuest()" class="px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 font-medium text-sm text-slate-200">
+          მყისიერი შესვლა (სტუმარი)
+        </button>
+      </div>
+
+      <div class="border-t border-slate-800 pt-4 mt-4 space-y-2">
+        <p class="text-xs font-semibold text-amber-400">მთავარი ადმინისტრატორის შესვლა</p>
+        <div class="flex gap-2">
+          <input id="admin-pin-input" type="password" value="1234" placeholder="PIN კოდი" class="w-32 px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-sm" />
+          <button onclick="loginAsAdmin()" class="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold text-sm">
+            ადმინის პანელში შესვლა
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- მთავარი ქსელი -->
+    <main id="feed-view" class="hidden space-y-6">
+      <section class="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-3">
+        <textarea id="post-content" rows="3" placeholder="რა ხდება სინამდვილეში? დაწერეთ პოსტი..." class="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 focus:outline-none focus:border-indigo-500 text-sm"></textarea>
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <input id="post-tag" type="text" placeholder="თეგი (მაგ: #რეალობა)" class="px-3 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-xs" />
+          <button onclick="createPost()" class="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-sm font-medium">
+            გამოქვეყნება
+          </button>
+        </div>
+      </section>
+
+      <section id="posts-list" class="space-y-4"></section>
+    </main>
+
+    <!-- მთავარი ადმინის პანელი -->
+    <section id="admin-view" class="hidden bg-slate-900 border border-amber-500/40 rounded-2xl p-5 space-y-5">
+      <div class="flex items-center justify-between">
+        <h2 class="text-lg font-bold text-amber-300">მთავარი ადმინისტრატორის მართვის ცენტრი</h2>
+        <button onclick="closeAdminModal()" class="text-xs px-3 py-1 rounded-lg bg-slate-800 hover:bg-slate-700">დახურვა</button>
+      </div>
+
+      <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 text-center">
+        <div class="bg-slate-950 p-3 rounded-xl border border-slate-800">
+          <div id="stat-visitors" class="text-xl font-bold text-indigo-400">0</div>
+          <div class="text-xs text-slate-400">ვიზიტორი</div>
+        </div>
+        <div class="bg-slate-950 p-3 rounded-xl border border-slate-800">
+          <div id="stat-posts" class="text-xl font-bold text-emerald-400">0</div>
+          <div class="text-xs text-slate-400">პოსტი</div>
+        </div>
+        <div class="bg-slate-950 p-3 rounded-xl border border-slate-800">
+          <div id="stat-likes" class="text-xl font-bold text-rose-400">0</div>
+          <div class="text-xs text-slate-400">მოწონება</div>
+        </div>
+        <div class="bg-slate-950 p-3 rounded-xl border border-slate-800">
+          <div id="stat-comments" class="text-xl font-bold text-amber-400">0</div>
+          <div class="text-xs text-slate-400">კომენტარი</div>
+        </div>
+      </div>
+
+      <!-- გლობალური შეტყობინება და PIN -->
+      <div class="grid sm:grid-cols-2 gap-4">
+        <div class="bg-slate-950 p-4 rounded-xl border border-slate-800 space-y-2">
+          <label class="block text-xs font-semibold text-slate-300">მთავარი შეტყობინება (Banner)</label>
+          <input id="banner-input" type="text" placeholder="ტექსტი ყველა ვიზიტორისთვის..." class="w-full px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 text-xs" />
+          <button onclick="saveBanner()" class="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-xs font-medium">შენახვა</button>
+        </div>
+        <div class="bg-slate-950 p-4 rounded-xl border border-slate-800 space-y-2">
+          <label class="block text-xs font-semibold text-slate-300">ადმინის ახალი PIN კოდი</label>
+          <input id="new-pin-input" type="text" placeholder="ახალი კოდი (მაგ: 9876)" class="w-full px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 text-xs" />
+          <button onclick="updateAdminPin()" class="px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-semibold">PIN-ის შეცვლა</button>
+        </div>
+      </div>
+
+      <!-- Firebase კონფიგურაცია -->
+      <div class="bg-slate-950 p-4 rounded-xl border border-slate-800 space-y-2">
+        <label class="block text-xs font-semibold text-emerald-400">საერთო ბაზა (Firebase JSON Config)</label>
+        <p class="text-xs text-slate-400">ჩასვით Firebase პროექტის კონფიგურაცია JSON ფორმატში, რომ ყველა მოწყობილობის ვიზიტორი და პოსტი გაერთიანდეს.</p>
+        <textarea id="firebase-config-input" rows="4" placeholder='{"apiKey":"...","authDomain":"...","projectId":"...","storageBucket":"...","messagingSenderId":"...","appId":"..."}' class="w-full px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 text-xs font-mono"></textarea>
+        <button onclick="connectFirebase()" class="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-xs font-semibold">
+          დაკავშირება და შენახვა
+        </button>
+      </div>
+
+      <!-- ვიზიტორების სია -->
+      <div class="space-y-2">
+        <h3 class="text-sm font-semibold text-slate-300">ვინ ესტუმრა გვერდს</h3>
+        <div id="visitors-list" class="space-y-2 max-h-60 overflow-y-auto text-xs"></div>
+      </div>
+    </section>
+  </div>
+
+  <script>
+    const STORAGE_KEY = 'sinamdvileshi_state_v1';
+    let db = null;
+    let state = loadLocalState();
+    let currentUser = null;
+
+    function loadLocalState() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (raw) return JSON.parse(raw);
+      } catch (e) {}
+      return {
+        adminPin: '1234',
+        banner: '',
+        firebaseConfig: null,
+        visitors: [],
+        posts: [
+          {
+            id: 'welcome-1',
+            author: 'სინამდვილეში',
+            role: 'admin',
+            content: 'კეთილი იყოს თქვენი მობრძანება ქსელში „სინამდვილეში“!',
+            tag: '#სინამდვილეში',
+            likes: 1,
+            comments: [],
+            createdAt: new Date().toLocaleTimeString('ka-GE')
+          }
+        ]
+      };
+    }
+
+    function saveLocalState() {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    }
+
+    function recordVisitor(name, role) {
+      const entry = {
+        id: Date.now() + '-' + Math.random().toString(36).slice(2, 6),
+        name: name || 'სტუმარი',
+        role,
+        device: /Mobi|Android|iPhone/i.test(navigator.userAgent) ? 'მობილური' : 'კომპიუტერი',
+        time: new Date().toLocaleString('ka-GE')
+      };
+      state.visitors.unshift(entry);
+      state.visitors = state.visitors.slice(0, 100);
+      saveLocalState();
+      if (db) {
+        db.collection('sinamdvileshi_visitors').doc(entry.id).set(entry).catch(() => {});
+      }
+    }
+
+    function enterFeed(name, role) {
+      currentUser = { name: name || 'სტუმარი', role };
+      recordVisitor(currentUser.name, role);
+      document.getElementById('login-view').classList.add('hidden');
+      document.getElementById('feed-view').classList.remove('hidden');
+      document.getElementById('logout-btn').classList.remove('hidden');
+      const badge = document.getElementById('current-user-badge');
+      badge.textContent = `${currentUser.name} (${role === 'admin' ? 'ადმინი' : 'წევრი'})`;
+      badge.classList.remove('hidden');
+      if (role === 'admin') {
+        document.getElementById('open-admin-btn').classList.remove('hidden');
+      }
+      renderAll();
+    }
+
+    function loginAsUser() {
+      const name = document.getElementById('login-name').value.trim() || 'მომხმარებელი';
+      enterFeed(name, 'user');
+    }
+
+    function loginAsGuest() {
+      enterFeed('სტუმარი', 'guest');
+    }
+
+    function loginAsAdmin() {
+      const pin = document.getElementById('admin-pin-input').value.trim();
+      if (pin !== state.adminPin) {
+        alert('არასწორი PIN კოდი!');
+        return;
+      }
+      const name = document.getElementById('login-name').value.trim() || 'მთავარი ადმინი';
+      enterFeed(name, 'admin');
+      openAdminModal();
+    }
+
+    function logout() {
+      currentUser = null;
+      document.getElementById('feed-view').classList.add('hidden');
+      document.getElementById('admin-view').classList.add('hidden');
+      document.getElementById('logout-btn').classList.add('hidden');
+      document.getElementById('open-admin-btn').classList.add('hidden');
+      document.getElementById('current-user-badge').classList.add('hidden');
+      document.getElementById('login-view').classList.remove('hidden');
+    }
+
+    function createPost() {
+      if (!currentUser) return;
+      const contentEl = document.getElementById('post-content');
+      const tagEl = document.getElementById('post-tag');
+      const content = contentEl.value.trim();
+      if (!content) return;
+      const post = {
+        id: 'post-' + Date.now(),
+        author: currentUser.name,
+        role: currentUser.role,
+        content,
+        tag: tagEl.value.trim(),
+        likes: 0,
+        comments: [],
+        createdAt: new Date().toLocaleTimeString('ka-GE')
+      };
+      state.posts.unshift(post);
+      saveLocalState();
+      if (db) {
+        db.collection('sinamdvileshi_posts').doc(post.id).set(post).catch(() => {});
+      }
+      contentEl.value = '';
+      tagEl.value = '';
+      renderPosts();
+      renderStats();
+    }
+
+    function likePost(id) {
+      const p = state.posts.find(x => x.id === id);
+      if (!p) return;
+      p.likes += 1;
+      saveLocalState();
+      if (db) db.collection('sinamdvileshi_posts').doc(id).update({ likes: p.likes }).catch(() => {});
+      renderPosts();
+      renderStats();
+    }
+
+    function addComment(id) {
+      const input = document.getElementById('comment-' + id);
+      if (!input) return;
+      const text = input.value.trim();
+      if (!text) return;
+      const p = state.posts.find(x => x.id === id);
+      if (!p) return;
+      p.comments.push({ author: currentUser?.name || 'სტუმარი', text });
+      saveLocalState();
+      if (db) db.collection('sinamdvileshi_posts').doc(id).update({ comments: p.comments }).catch(() => {});
+      input.value = '';
+      renderPosts();
+      renderStats();
+    }
+
+    function deletePost(id) {
+      state.posts = state.posts.filter(x => x.id !== id);
+      saveLocalState();
+      if (db) db.collection('sinamdvileshi_posts').doc(id).delete().catch(() => {});
+      renderPosts();
+      renderStats();
+    }
+
+    function openAdminModal() {
+      if (currentUser?.role !== 'admin') return;
+      document.getElementById('admin-view').classList.remove('hidden');
+      document.getElementById('banner-input').value = state.banner || '';
+      if (state.firebaseConfig) {
+        document.getElementById('firebase-config-input').value = JSON.stringify(state.firebaseConfig, null, 2);
+      }
+      renderVisitors();
+      renderStats();
+    }
+
+    function closeAdminModal() {
+      document.getElementById('admin-view').classList.add('hidden');
+    }
+
+    function saveBanner() {
+      state.banner = document.getElementById('banner-input').value.trim();
+      saveLocalState();
+      if (db) db.collection('sinamdvileshi_meta').doc('settings').set({ banner: state.banner, adminPin: state.adminPin }, { merge: true }).catch(() => {});
+      renderBanner();
+    }
+
+    function updateAdminPin() {
+      const val = document.getElementById('new-pin-input').value.trim();
+      if (!val) return;
+      state.adminPin = val;
+      saveLocalState();
+      if (db) db.collection('sinamdvileshi_meta').doc('settings').set({ adminPin: state.adminPin }, { merge: true }).catch(() => {});
+      document.getElementById('new-pin-input').value = '';
+      alert('PIN კოდი განახლდა!');
+    }
+
+    function connectFirebase() {
+      const raw = document.getElementById('firebase-config-input').value.trim();
+      try {
+        const cfg = JSON.parse(raw);
+        if (!cfg.apiKey || !cfg.projectId) throw new Error('არასრული კონფიგი');
+        state.firebaseConfig = cfg;
+        saveLocalState();
+        initFirebase(cfg);
+        alert('საერთო ბაზა წარმატებით დაუკავშირდა!');
+      } catch (e) {
+        alert('შეამოწმეთ JSON ფორმატი: ' + e.message);
+      }
+    }
+
+    function initFirebase(cfg) {
+      try {
+        if (!firebase.apps.length) {
+          firebase.initializeApp(cfg);
+        }
+        firebase.auth().signInAnonymously().catch(() => {});
+        db = firebase.firestore();
+        document.getElementById('sync-status').textContent = 'რეჟიმი: ღრუბლოვანი სინქრონიზაცია (Firebase)';
+
+        db.collection('sinamdvileshi_posts').onSnapshot(snap => {
+          const cloudPosts = [];
+          snap.forEach(doc => cloudPosts.push(doc.data()));
+          if (cloudPosts.length) {
+            state.posts = cloudPosts.sort((a, b) => (b.id > a.id ? 1 : -1));
+            saveLocalState();
+            renderPosts();
+            renderStats();
+          }
+        });
+
+        db.collection('sinamdvileshi_visitors').onSnapshot(snap => {
+          const list = [];
+          snap.forEach(doc => list.push(doc.data()));
+          if (list.length) {
+            state.visitors = list.slice(0, 100);
+            saveLocalState();
+            renderVisitors();
+            renderStats();
+          }
+        });
+
+        db.collection('sinamdvileshi_meta').doc('settings').onSnapshot(doc => {
+          if (doc.exists) {
+            const d = doc.data();
+            if (typeof d.banner === 'string') state.banner = d.banner;
+            if (typeof d.adminPin === 'string') state.adminPin = d.adminPin;
+            saveLocalState();
+            renderBanner();
+          }
+        });
+      } catch (e) {
+        console.error(e);
+      }
+    }
+
+    function renderBanner() {
+      const el = document.getElementById('announcement-banner');
+      if (state.banner) {
+        el.textContent = state.banner;
+        el.classList.remove('hidden');
+      } else {
+        el.classList.add('hidden');
+      }
+    }
+
+    function renderPosts() {
+      const container = document.getElementById('posts-list');
+      const isAdmin = currentUser?.role === 'admin';
+      container.innerHTML = state.posts.map(p => `
+        <article class="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-3">
+          <div class="flex items-center justify-between text-xs text-slate-400">
+            <span class="font-semibold text-slate-200">${p.author} ${p.role === 'admin' ? '• ადმინი' : ''}</span>
+            <span>${p.createdAt || ''}</span>
+          </div>
+          <p class="text-sm text-slate-100 whitespace-pre-line">${p.content}</p>
+          ${p.tag ? `<div class="text-xs text-indigo-400">${p.tag}</div>` : ''}
+          <div class="flex items-center justify-between pt-2 border-t border-slate-800/80 text-xs">
+            <button onclick="likePost('${p.id}')" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-rose-500/20 text-rose-300">
+              ♥ მოწონება (${p.likes || 0})
+            </button>
+            ${isAdmin ? `<button onclick="deletePost('${p.id}')" class="text-rose-400 hover:underline">წაშლა</button>` : ''}
+          </div>
+          <div class="space-y-1.5 pt-1">
+            ${(p.comments || []).map(c => `<div class="text-xs bg-slate-950 px-3 py-1.5 rounded-lg text-slate-300"><span class="font-semibold text-indigo-300">${c.author}:</span> ${c.text}</div>`).join('')}
+            <div class="flex gap-2 pt-1">
+              <input id="comment-${p.id}" type="text" placeholder="კომენტარი..." class="flex-1 px-3 py-1.5 rounded-lg bg-slate-950 border border-slate-800 text-xs" />
+              <button onclick="addComment('${p.id}')" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs">გაგზავნა</button>
+            </div>
+          </div>
+        </article>
+      `).join('');
+    }
+
+    function renderVisitors() {
+      const el = document.getElementById('visitors-list');
+      if (!el) return;
+      el.innerHTML = state.visitors.map(v => `
+        <div class="flex flex-wrap items-center justify-between gap-2 bg-slate-950 px-3 py-2 rounded-lg border border-slate-800/80">
+          <span class="font-medium text-slate-200">${v.name} <span class="text-slate-400">(${v.role})</span></span>
+          <span class="text-slate-400">${v.device} • ${v.time}</span>
+        </div>
+      `).join('') || '<p class="text-slate-500">ვიზიტორები ჯერ არ ფიქსირდება.</p>';
+    }
+
+    function renderStats() {
+      const vEl = document.getElementById('stat-visitors');
+      if (!vEl) return;
+      vEl.textContent = state.visitors.length;
+      document.getElementById('stat-posts').textContent = state.posts.length;
+      document.getElementById('stat-likes').textContent = state.posts.reduce((a, b) => a + (b.likes || 0), 0);
+      document.getElementById('stat-comments').textContent = state.posts.reduce((a, b) => a + ((b.comments && b.comments.length) || 0), 0);
+    }
+
+    function renderAll() {
+      renderBanner();
+      renderPosts();
+      renderVisitors();
+      renderStats();
+    }
+
+    if (state.firebaseConfig) {
+      initFirebase(state.firebaseConfig);
+    }
+    renderBanner();
+  </script>
+</body>
+</html>
